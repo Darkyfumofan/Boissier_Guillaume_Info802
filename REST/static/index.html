@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Planificateur de Trajet Électrique</title>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <style>
+        :root {
+            --dark-bg: #2c3e50;
+            --accent-green: #27ae60;
+            --accent-blue: #3498db;
+            --text-light: #ecf0f1;
+            --error-red: #e74c3c;
+        }
+
+        body { 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+            margin: 0; 
+            display: flex; 
+            flex-direction: column; 
+            height: 100vh; 
+            background-color: #f4f7f6; 
+        }
+
+        #controls { 
+            background: var(--dark-bg); 
+            color: white; 
+            padding: 15px 25px; 
+            display: flex; 
+            gap: 20px; 
+            align-items: flex-end; 
+            flex-wrap: wrap; 
+            box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+            z-index: 1000;
+        }
+
+        .input-group { display: flex; flex-direction: column; gap: 5px; }
+        label { font-size: 0.85rem; color: #bdc3c7; }
+        input, select { 
+            padding: 8px 12px; 
+            border-radius: 4px; 
+            border: 1px solid #34495e; 
+            background: white;
+            outline: none;
+            min-width: 150px;
+        }
+
+        #car-preview { 
+            display: flex; 
+            align-items: center; 
+            background: #34495e; 
+            padding: 5px 15px; 
+            border-radius: 6px; 
+            min-width: 250px;
+            height: 50px;
+        }
+        #car-thumb { 
+            height: 40px; 
+            border-radius: 4px; 
+            margin-right: 12px; 
+            background: white; 
+            display: none;
+        }
+        #car-details { font-size: 0.8rem; line-height: 1.2; }
+
+        button { 
+            background: var(--accent-green); 
+            color: white; 
+            border: none; 
+            padding: 10px 25px; 
+            border-radius: 4px; 
+            cursor: pointer; 
+            font-weight: bold; 
+            transition: all 0.2s;
+            height: 40px;
+        }
+        button:hover { background: #219150; transform: translateY(-1px); }
+        button:disabled { background: #7f8c8d; cursor: not-allowed; }
+
+        #main-container { 
+            display: flex; 
+            flex: 1; 
+            overflow: hidden;
+            padding: 10px;
+            gap: 10px;
+        }
+        
+        #map { 
+            flex: 2; 
+            border-radius: 8px; 
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+
+        #info-panel { 
+            flex: 1; 
+            background: white; 
+            border-radius: 8px; 
+            padding: 20px; 
+            overflow-y: auto; 
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            min-width: 350px;
+        }
+
+        .summary-card { 
+            background: #ebf5fb; 
+            padding: 15px; 
+            border-radius: 6px; 
+            margin-bottom: 20px; 
+            border-left: 5px solid var(--accent-blue); 
+        }
+        .borne-card { 
+            background: #fff; 
+            padding: 12px; 
+            margin-bottom: 10px; 
+            border: 1px solid #eee; 
+            border-left: 5px solid var(--accent-green); 
+            border-radius: 4px;
+            font-size: 0.9rem;
+        }
+
+        #loader { display: none; text-align: center; padding: 30px; }
+        .spinner { 
+            border: 4px solid #f3f3f3; 
+            border-top: 4px solid var(--accent-blue); 
+            border-radius: 50%; 
+            width: 35px; height: 35px; 
+            animation: spin 1s linear infinite; 
+            margin: 10px auto; 
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        .error-message {
+            color: var(--error-red);
+            padding: 15px;
+            background: #fdf2f2;
+            border-radius: 6px;
+            border: 1px solid var(--error-red);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="controls">
+        <div class="input-group">
+            <label>Ville de départ</label>
+            <input type="text" id="depart" value="Paris">
+        </div>
+        <div class="input-group">
+            <label>Ville d'arrivée</label>
+            <input type="text" id="arrivee" value="Lyon">
+        </div>
+        <div class="input-group">
+            <label>Véhicule</label>
+            <select id="select-voiture">
+                <option value="">Chargement des modèles...</option>
+            </select>
+        </div>
+
+        <div id="car-preview">
+            <img id="car-thumb" src="" alt="Auto">
+            <div id="car-details">
+                <span id="car-name" style="font-weight:bold; display:block;">Sélectionnez un véhicule</span>
+                <span id="car-range-info">-- km autonomie</span>
+            </div>
+        </div>
+
+        <button id="btn-calcul" onclick="planifierVoyage()" disabled>Calculer l'itinéraire</button>
+    </div>
+
+    <div id="main-container">
+        <div id="map"></div>
+        <div id="info-panel">
+            <div id="loader">
+                <div class="spinner"></div>
+                <p>Analyse de l'autonomie et recherche de bornes...</p>
+            </div>
+            <div id="results-content">
+                <h3>Résumé du voyage</h3>
+                <p>Choisissez un véhicule pour voir son impact sur votre trajet (pauses de recharge, coût et temps total).</p>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <script>
+        const map = L.map('map').setView([46.5, 2.5], 6);
+        let polylineLayer = null;
+        let markersLayer = L.layerGroup().addTo(map);
+        
+        let carsData = [];
+        let currentAutonomie = 0;
+
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap'
+        }).addTo(map);
+
+        // --- CHARGEMENT DES VOITURES ---
+        async function loadCars() {
+            try {
+                const response = await fetch('/voitures');
+                carsData = await response.json();
+                
+                const select = document.getElementById('select-voiture');
+                if (carsData.length > 0) {
+                    select.innerHTML = carsData.map(car => 
+                        `<option value="${car.id}">${car.naming.make} ${car.naming.model}</option>`
+                    ).join('');
+                    
+                    select.addEventListener('change', updateCarPreview);
+                    updateCarPreview(); 
+                    document.getElementById('btn-calcul').disabled = false;
+                } else {
+                    select.innerHTML = '<option>Service indisponible</option>';
+                }
+            } catch (err) {
+                console.error("Erreur GraphQL:", err);
+                document.getElementById('select-voiture').innerHTML = '<option>Erreur de connexion</option>';
+            }
+        }
+
+        function updateCarPreview() {
+            const id = document.getElementById('select-voiture').value;
+            const car = carsData.find(c => c.id === id);
+            
+            if (car) {
+                const img = document.getElementById('car-thumb');
+                img.src = car.media.image.thumbnail_url;
+                img.style.display = 'block';
+                
+                document.getElementById('car-name').innerText = `${car.naming.make} ${car.naming.model}`;
+                
+                // On utilise 'worst' par défaut pour plus de sécurité
+                currentAutonomie = car.range.chargetrip_range.worst || car.range.chargetrip_range.best;
+                document.getElementById('car-range-info').innerText = `${currentAutonomie} km autonomie max`;
+            }
+        }
+
+        // --- PLANIFICATION ---
+        async function planifierVoyage() {
+            const btn = document.getElementById('btn-calcul');
+            const loader = document.getElementById('loader');
+            const results = document.getElementById('results-content');
+            
+            const dep = document.getElementById('depart').value;
+            const arr = document.getElementById('arrivee').value;
+
+            if (!dep || !arr) return alert("Veuillez saisir un départ et une arrivée");
+
+            // Reset UI
+            btn.disabled = true;
+            loader.style.display = 'block';
+            results.style.display = 'none';
+
+            if (polylineLayer) map.removeLayer(polylineLayer);
+            markersLayer.clearLayers();
+
+            try {
+                const url = `/planifier-voyage?depart=${encodeURIComponent(dep)}&arrivee=${encodeURIComponent(arr)}&autonomie_km=${currentAutonomie}`;
+                console.log("Appel API :", url);
+
+                const response = await fetch(url);
+                const data = await response.json();
+
+                // Gestion des erreurs renvoyées par le backend Python
+                if (data.status === "error") {
+                    throw new Error(data.message || "Le serveur a rencontré une erreur de calcul.");
+                }
+
+                if (!response.ok) throw new Error("Erreur réseau (Serveur injoignable)");
+
+                // 1. Dessin du trajet (Vérification si la géométrie existe)
+                if (data.trajet_geometry && Array.isArray(data.trajet_geometry)) {
+                    const latLngs = data.trajet_geometry.map(p => [p[1], p[0]]);
+                    polylineLayer = L.polyline(latLngs, { 
+                        color: '#3498db', 
+                        weight: 5, 
+                        opacity: 0.7 
+                    }).addTo(map);
+                    map.fitBounds(polylineLayer.getBounds(), { padding: [50, 50] });
+                } else {
+                    console.warn("Aucune géométrie reçue pour le trajet.");
+                }
+
+                // 2. Préparation du résumé
+                const tempsH = Math.floor(data.temps_total_min / 60);
+                const tempsM = data.temps_total_min % 60;
+
+                let html = `
+                    <h3>Détails du voyage</h3>
+                    <div class="summary-card">
+                        <p>🏁 <b>Distance totale :</b> ${data.distance_totale_km} km</p>
+                        <p>⏱️ <b>Temps estimé :</b> ${tempsH}h ${tempsM < 10 ? '0':''}${tempsM}min</p>
+                        <p>💶 <b>Coût recharges :</b> ${data.cout_total_euros.toFixed(2)} €</p>
+                        <p>🔌 <b>Arrêts nécessaires :</b> ${data.nombre_arrets_prevus}</p>
+                    </div>
+                    <h4>Bornes suggérées :</h4>
+                `;
+
+                // 3. Marqueurs et liste des bornes
+                if (!data.arrets_proposes || data.arrets_proposes.length === 0) {
+                    html += `<p><i>Aucun arrêt de recharge nécessaire pour ce trajet.</i></p>`;
+                } else {
+                    data.arrets_proposes.forEach((borne, idx) => {
+                        // Ajout marqueur sur carte
+                        L.marker([borne.lat, borne.lon])
+                            .addTo(markersLayer)
+                            .bindPopup(`<b>${borne.nom}</b><br>Puissance : ${borne.puissance} kW`);
+
+                        // Ajout carte dans le panel
+                        html += `
+                            <div class="borne-card">
+                                <strong>#${idx+1} ${borne.nom}</strong><br>
+                                <small>📍 ${borne.adresse || 'Adresse non spécifiée'}</small><br>
+                                <small>⚡ Puissance : ${borne.puissance} kW</small>
+                            </div>`;
+                    });
+                }
+
+                results.innerHTML = html;
+
+            } catch (err) {
+                console.error("Erreur de planification :", err);
+                results.innerHTML = `
+                    <div class="error-message">
+                        <b>⚠️ Erreur de planification</b><br>
+                        ${err.message}
+                    </div>`;
+            } finally {
+                btn.disabled = false;
+                loader.style.display = 'none';
+                results.style.display = 'block';
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', loadCars);
+    </script>
+</body>
+</html>
